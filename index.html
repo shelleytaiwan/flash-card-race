@@ -70,12 +70,14 @@ $('make').onclick=async()=>{
   const pptx=new PptxGenJS(); pptx.defineLayout({name:'W',width:13.33,height:7.5}); pptx.layout='W';
   let s=pptx.addSlide(); s.background={color:'FFFFFF'};
   s.addText('閃卡搶答',{x:0,y:2.6,w:13.33,h:1,align:'center',fontSize:54,bold:true,color:'26324A',fontFace:'Microsoft JhengHei'});
-  s.addText(show?'看圖，2 秒內說出答案':'看圖搶答',{x:0,y:3.9,w:13.33,h:.6,align:'center',fontSize:24,color:'758096',fontFace:'Microsoft JhengHei'}); foot(s);
+  s.addText(show?(textOnly?'看字，2 秒內讀出來':'看圖，2 秒內說出答案'):(textOnly?'看字搶答':'看圖搶答'),{x:0,y:3.9,w:13.33,h:.6,align:'center',fontSize:24,color:'758096',fontFace:'Microsoft JhengHei'}); foot(s);
   for(let i=0;i<items.length;i++){
-   $('status').textContent=`正在生成圖片 ${i+1}/${items.length}：${items[i].word}…`;
+   $('status').textContent=textOnly?`正在做文字卡 ${i+1}/${items.length}：${items[i].word}…`:`正在生成圖片 ${i+1}/${items.length}：${items[i].word}…`;
    const data=textOnly?null:(items[i].file?await toData(URL.createObjectURL(items[i].file)):await imgData(items[i].word,$('style').value,1000+i));
    s=pptx.addSlide(); s.background={color:'FFFFFF'};
-   s.addImage({data,x:1.67,y:.3,w:10,h:6.45,sizing:{type:'contain',w:10,h:6.45}}); foot(s);
+   if(textOnly)s.addText(items[i].word,{x:0,y:2.4,w:13.33,h:2,align:'center',fontSize:80,bold:true,color:'26324A',fontFace:'Microsoft JhengHei'});
+   else s.addImage({data,x:1.67,y:.3,w:10,h:6.45,sizing:{type:'contain',w:10,h:6.45}});
+   foot(s);
    if(show){
     s=pptx.addSlide(); s.background={color:'FFFFFF'};
     if(data)s.addImage({data,x:2.67,y:.3,w:8,h:4.6,sizing:{type:'contain',w:8,h:4.6}});
@@ -100,9 +102,10 @@ async function setTiming(blob,show){
  for(let i=0;i<names.length;i++){
   const isLast=i===names.length-1;
   const isAnswer=show && i>0 && i<names.length-1 && i%2===0;
-  if(i===0||isLast||isAnswer) continue;
+  if(i===0||isLast) continue;
+  const sec=isAnswer?1:(show?2:2.5);
   let xml=await zip.file(names[i]).async('string');
-  const trans=`<p:transition xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" spd="med" advTm="${sec*1000}"><p:fade thruBlk="1"/></p:transition>`;
+  const trans=`<p:transition xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" spd="med" advClick="1" advTm="${sec*1000}"><p:fade thruBlk="1"/></p:transition>`;
   if(!xml.includes('<p:transition')) xml=xml.replace('</p:cSld>', '</p:cSld>'+trans);
   zip.file(names[i],xml);
  }
