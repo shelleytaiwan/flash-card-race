@@ -1,0 +1,111 @@
+<!DOCTYPE html><html lang="zh-Hant"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>閃卡搶答生成工具</title>
+<style>
+:root{--ink:#26324a;--muted:#758096;--line:#e2e7f0;--blue:#4d61a6;--pale:#f3f5fb}
+*{box-sizing:border-box}body{margin:0;background:var(--pale);color:var(--ink);font-family:"Noto Sans TC","PingFang TC",sans-serif}
+header{background:#fff;border-bottom:1px solid var(--line);padding:19px max(24px,calc((100% - 900px)/2));display:flex;justify-content:space-between}
+.brand{font-size:18px;font-weight:750}.brand span{color:var(--blue);margin-right:8px}
+main{max-width:900px;margin:30px auto;padding:0 22px}.panel{background:#fff;border:1px solid var(--line);border-radius:16px;padding:22px}
+h1{font-size:22px;margin:0 0 7px}.sub{font-size:13px;color:var(--muted);line-height:1.7}
+label{display:block;font-size:13px;font-weight:650;margin:15px 0 7px}
+textarea,input,select{width:100%;border:1px solid #d9dfeb;border-radius:10px;padding:11px 12px;font:inherit}
+textarea{min-height:170px;line-height:1.7}select{height:42px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.segment{display:flex;gap:5px;border:1px solid var(--line);padding:4px;border-radius:11px}.segment button{flex:1;border:0;border-radius:8px;background:transparent;padding:9px 4px;color:var(--muted);cursor:pointer}.segment button.active{background:var(--blue);color:#fff;font-weight:700}
+button.action{border:0;border-radius:10px;padding:13px 15px;background:var(--blue);color:#fff;font-weight:700;cursor:pointer;width:100%;margin-top:18px;font-size:16px}
+button.action:disabled{opacity:.5}.status{font-size:13px;color:#3f7b60;min-height:20px;margin-top:10px;line-height:1.7}
+.note{font-size:12px;color:var(--muted);line-height:1.7}footer{text-align:center;color:#8b93a4;font-size:12px;padding:22px}
+@media(max-width:650px){.grid2{grid-template-columns:1fr}}
+</style></head><body>
+<header><div class="brand" style="font-size:28px">閃卡搶答生成工具</div></header>
+<main><section class="panel">
+<h1>建立你的閃卡簡報</h1><p class="sub">輸入詞語，按下去直接生成 PPTX 下載，不用再貼提示詞給 AI。每張卡一張圖，自動換頁。</p>
+<label>上傳圖卡圖片（多選，檔名就是答案，例如 黑板.jpg）</label><input type="file" id="imgs" accept="image/*" multiple><p class="note">用你的詞語圖片工具生成、下載圖片後，在這裡多選上傳，依檔名順序排卡。或不用上傳，在下面輸入詞語自動找圖。</p><label>搶答內容（每行一個詞語或句子，可加拼音：詞語|pīnyīn）</label>
+<textarea id="items" placeholder="吃東西&#10;打電話&#10;站起來&#10;坐下&#10;舉手"></textarea>
+<div class="grid2">
+<div><label>答案顯示</label><div class="segment" id="showAns"><button class="active" data-v="hide">不顯示答案（課堂用）</button><button data-v="show">顯示答案（分享學生）</button></div></div>
+<div><label>卡片內容</label><div class="segment" id="mode"><button class="active" data-v="img">用圖片</button><button data-v="text">只用文字</button></div></div>
+</div>
+<div class="grid2">
+<div><label>圖片風格</label><select id="style"><option value="realistic photo, clear subject, simple background, no text">真實照片</option><option value="clean flat illustration, clear subject, simple background, no text">插畫風格</option></select></div>
+<div><label>答案文字</label><div class="segment" id="ansText"><button class="active" data-v="zh">中文</button><button data-v="zhpy">中文＋拼音</button></div></div>
+</div>
+<button class="action" id="make">生成並下載 PPTX</button>
+<div class="status" id="status"></div>
+<p class="note">老師版（不顯示答案）：每張停 2.5 秒自動換下一張。學生版（顯示答案）：圖顯示 2 秒先說答案，答案出現 1 秒，自動下一張，全程不用按。只用文字也可以：不生圖，卡片直接大字顯示詞語。</p>
+</section></main>
+<footer>Shelleytaiwan 製作 · 2027 · 請勿商用</footer>
+<script src="https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs@3.12.0/libs/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/gitbrent/pptxgenjs@3.12.0/dist/pptxgen.bundle.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+function selected(id){return document.querySelector('#'+id+' button.active').dataset.v}
+document.querySelectorAll('.segment').forEach(seg=>seg.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{seg.querySelectorAll('button').forEach(x=>x.classList.remove('active'));b.addEventListener('click',()=>{});b.classList.add('active')})));
+function foot(s){s.addText('Shelleytaiwan 製作 · 2027 · 請勿商用',{x:0,y:7.05,w:13.33,h:.35,align:'center',fontSize:12,color:'8B93A4',fontFace:'Microsoft JhengHei'})}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function toData(url){const r=await fetch(url);if(!r.ok)throw new Error(r.status);const b=await r.blob();return await new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=rej;fr.readAsDataURL(b)})}
+async function imgData(word,style,seed){
+ const prompt=encodeURIComponent(word+', '+style);
+ for(let t=0;t<3;t++){
+  try{return await toData(`https://image.pollinations.ai/prompt/${prompt}?width=1024&height=768&seed=${seed}&nologo=true`)}
+  catch(e){$('status').textContent=`圖片服務忙碌，等待重試 ${word}（${t+1}/3）…`;await sleep(20000)}
+ }
+ try{
+  const api='https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=5&prop=imageinfo&iiprop=url&iiurlwidth=1024&format=json&origin=*&gsrsearch='+encodeURIComponent(word);
+  const j=await (await fetch(api)).json();
+  const pages=Object.values(j.query?.pages||{}).sort((a,b)=>(a.index||99)-(b.index||99));
+  for(const pg of pages){const u=pg.imageinfo?.[0]?.thumburl;if(u){try{return await toData(u)}catch(e){}}}
+ }catch(e){}
+ throw new Error('圖片生成失敗：'+word);
+}
+$('make').onclick=async()=>{
+ const raw=$('items').value.split(/\n/).map(x=>x.trim()).filter(Boolean);
+ if(!raw.length&&!$('imgs').files.length){$('status').textContent='請上傳圖卡圖片，或輸入至少一個詞語。';return}
+ let items=raw.map(x=>{const p=x.split('|');return{word:p[0].trim(),pinyin:(p[1]||'').trim()}});
+ const files=[...$('imgs').files].sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true}));
+ if(files.length) items=files.map(f=>({word:f.name.replace(/\.[^.]+$/,'').replace(/^\d+[._\- ]*/,''),pinyin:'',file:f}));
+ const show=selected('showAns')==='show', textOnly=selected('mode')==='text';
+ $('make').disabled=true;
+ try{
+  const pptx=new PptxGenJS(); pptx.defineLayout({name:'W',width:13.33,height:7.5}); pptx.layout='W';
+  let s=pptx.addSlide(); s.background={color:'FFFFFF'};
+  s.addText('閃卡搶答',{x:0,y:2.6,w:13.33,h:1,align:'center',fontSize:54,bold:true,color:'26324A',fontFace:'Microsoft JhengHei'});
+  s.addText(show?'看圖，2 秒內說出答案':'看圖搶答',{x:0,y:3.9,w:13.33,h:.6,align:'center',fontSize:24,color:'758096',fontFace:'Microsoft JhengHei'}); foot(s);
+  for(let i=0;i<items.length;i++){
+   $('status').textContent=`正在生成圖片 ${i+1}/${items.length}：${items[i].word}…`;
+   const data=textOnly?null:(items[i].file?await toData(URL.createObjectURL(items[i].file)):await imgData(items[i].word,$('style').value,1000+i));
+   s=pptx.addSlide(); s.background={color:'FFFFFF'};
+   s.addImage({data,x:1.67,y:.3,w:10,h:6.45,sizing:{type:'contain',w:10,h:6.45}}); foot(s);
+   if(show){
+    s=pptx.addSlide(); s.background={color:'FFFFFF'};
+    if(data)s.addImage({data,x:2.67,y:.3,w:8,h:4.6,sizing:{type:'contain',w:8,h:4.6}});
+    const ans=selected('ansText')==='zhpy'&&items[i].pinyin?items[i].word+'\n'+items[i].pinyin:items[i].word;
+    s.addText(ans,{x:0,y:5.1,w:13.33,h:1.6,align:'center',fontSize:48,bold:true,color:'26324A',fontFace:'Microsoft JhengHei'}); foot(s);
+   }
+  }
+  s=pptx.addSlide(); s.background={color:'FFFFFF'};
+  s.addText('Shelleytaiwan 製作 · 2027 · 請勿商用',{x:0,y:6.9,w:13.33,h:.4,align:'center',fontSize:14,color:'8B93A4',fontFace:'Microsoft JhengHei'});
+  $('status').textContent='正在打包 PPTX，設定自動換頁…';
+  let blob=await pptx.write({outputType:'blob'});
+  blob=await setTiming(blob,show);
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='閃卡搶答.pptx'; a.click();
+  $('status').textContent=`完成！共 ${items.length} 張卡，PPTX 已下載。播放時請用投影片放映，自動換頁不用按。`;
+ }catch(e){$('status').textContent='失敗：'+e.message+'。請檢查網路後再試，或減少項目數。'}
+ $('make').disabled=false;
+};
+async function setTiming(blob,show){
+ const zip=await JSZip.loadAsync(blob);
+ const names=Object.keys(zip.files).filter(n=>/^ppt\/slides\/slide\d+\.xml$/.test(n))
+   .sort((a,b)=>Number(a.match(/\d+/)[0])-Number(b.match(/\d+/)[0]));
+ for(let i=0;i<names.length;i++){
+  const isLast=i===names.length-1;
+  const isAnswer=show && i>0 && i<names.length-1 && i%2===0;
+  if(i===0||isLast||isAnswer) continue;
+  let xml=await zip.file(names[i]).async('string');
+  const trans=`<p:transition xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main" spd="med" advTm="${sec*1000}"><p:fade thruBlk="1"/></p:transition>`;
+  if(!xml.includes('<p:transition')) xml=xml.replace('</p:cSld>', '</p:cSld>'+trans);
+  zip.file(names[i],xml);
+ }
+ return await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
+}
+</script></body></html>
